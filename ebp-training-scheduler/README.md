@@ -20,19 +20,30 @@ Plugin WordPress custom untuk scheduling dan management pelatihan di PT Eka Bint
 3. Setup training di **Training Schedule** menu di sidebar
 4. Gunakan Elementor atau shortcode untuk menampilkan di halaman
 
+## Setup Awal (sekali saja)
+
+Buka **Training Schedule → Settings** dan isi:
+
+- **Nomor WhatsApp Default** — boleh format lokal (`081210461609`), otomatis
+  dikonversi ke format internasional yang dipakai `wa.me`
+- **Google Form URL Default** — boleh dikosongkan dulu; tombol Google Form
+  otomatis disembunyikan sampai URL-nya diisi, tombol WhatsApp tetap tampil
+
+Nilai ini dipakai untuk semua pelatihan, jadi tidak perlu diisi ulang tiap
+menambah jadwal.
+
 ## Setup Pelatihan
 
-### Admin Panel
 1. Pergi ke **Training Schedule** di sidebar
 2. Klik **Add New**
 3. Isi detail:
    - **Judul**: Nama pelatihan
    - **Konten**: Deskripsi pelatihan
-   - **Harga**: Tarif pelatihan (Rp)
+   - **Harga**: Tarif pelatihan (angka saja, mis. `5000000`)
    - **Tanggal Mulai & Selesai**: Periode pelatihan
    - **Kapasitas**: Jumlah kuota peserta
-   - **Nomor WhatsApp**: Untuk notifikasi registrasi
-   - **Google Form URL**: Link form pendaftaran
+   - **Nomor WhatsApp** *(opsional)*: kosongkan untuk pakai default global
+   - **Google Form URL** *(opsional)*: kosongkan untuk pakai default global
 
 ### Elementor Widgets
 Setelah mengaktifkan plugin, Elementor akan menambahkan:
@@ -51,7 +62,7 @@ Setelah mengaktifkan plugin, Elementor akan menambahkan:
 Plugin menyediakan REST API untuk integrasi custom:
 
 ### GET /wp-json/ebp-scheduler/v1/trainings
-Mendapatkan semua pelatihan
+Mendapatkan semua pelatihan (publik, read-only)
 
 ```json
 [
@@ -65,48 +76,46 @@ Mendapatkan semua pelatihan
     "start_date": "2026-08-10",
     "end_date": "2026-08-11",
     "status": "upcoming",
-    "whatsapp": "62812345678",
-    "gform": "https://forms.gle/..."
+    "gform": "https://forms.gle/...",
+    "whatsapp_link": "https://wa.me/6281210461609?text=Halo%2C%20saya%20ingin%20mendaftar..."
   }
 ]
 ```
 
 ### GET /wp-json/ebp-scheduler/v1/trainings/{id}
-Mendapatkan detail satu pelatihan
+Mendapatkan detail satu pelatihan (publik, read-only)
 
-### POST /wp-json/ebp-scheduler/v1/trainings/register
-Registrasi ke pelatihan
+### POST /wp-json/ebp-scheduler/v1/trainings/{id}/registered
+Update jumlah pendaftar. **Butuh login WordPress dengan hak edit** — endpoint ini
+tidak bisa dipanggil anonim, supaya angka kuota tidak bisa dinaikkan orang luar.
 
 ```json
-{
-  "training_id": 123
-}
+{ "registered": 4 }
 ```
 
 Response:
 ```json
-{
-  "success": true,
-  "message": "Berhasil terdaftar",
-  "registered": 4,
-  "remaining": 8,
-  "whatsapp": "62812345678",
-  "gform": "https://forms.gle/..."
-}
+{ "success": true, "registered": 4, "remaining": 8 }
 ```
 
-## Admin Features
+Pendaftaran peserta sendiri tidak lewat API ini — peserta mendaftar via Google Form
+atau WhatsApp, lalu admin memperbarui angka pendaftar di WP Admin.
 
-### Login Admin
-- Username: `admin`
-- Password: `admin123`
-- (Ganti di production)
+## Hak Akses Admin
+
+Plugin ini **tidak punya sistem login sendiri**. Hak akses sepenuhnya mengikuti
+login WordPress:
+
+- Tombol "Kelola Jadwal Pelatihan" di frontend hanya tampil untuk user yang
+  sudah login dan punya hak `edit_posts`
+- Semua penambahan/perubahan jadwal dilakukan di WP Admin, di mana WordPress
+  sendiri yang memeriksa hak akses dan nonce
+- Tidak ada password yang disimpan di file plugin
 
 ### Fitur Admin
-- Input/edit jadwal pelatihan
-- Monitor kuota peserta
-- Tracking pendaftaran real-time
-- Export data pelatihan
+- Input/edit jadwal pelatihan lewat WP Admin
+- Set harga, kapasitas, dan jumlah pendaftar per pelatihan
+- Default WhatsApp & Google Form global di **Training Schedule → Settings**
 
 ## Struktur File
 
@@ -145,13 +154,6 @@ Edit `assets/css/training-scheduler.css`:
 }
 ```
 
-### Ubah Kapasitas Default
-Edit `includes/class-training-scheduler.php`:
-
-```php
-'capacity' => 30 // ubah nilai default
-```
-
 ### Tambah Fields Baru
 1. Tambahkan field di `class-admin-panel.php`
 2. Tambahkan meta key di `class-training-scheduler.php`
@@ -169,8 +171,11 @@ Edit `includes/class-training-scheduler.php`:
 - Test link di browser baru
 
 ### WhatsApp tidak bisa dihubungi
-- Pastikan format nomor: `62812345678` (tanpa +/-/spasi)
-- Gunakan nomor yang sudah ada di WhatsApp
+- Nomor lokal (`081210461609`) sudah otomatis dikonversi ke `6281210461609`,
+  jadi tidak perlu diubah manual
+- Pastikan nomor tersebut memang terdaftar di WhatsApp
+- Cek nilai di **Training Schedule → Settings**; link yang dipakai ditampilkan
+  di bawah kolom input
 
 ## Support
 

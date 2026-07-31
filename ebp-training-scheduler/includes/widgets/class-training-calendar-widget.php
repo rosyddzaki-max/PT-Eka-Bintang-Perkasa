@@ -39,15 +39,6 @@ class EBP_Training_Calendar_Widget extends \Elementor\Widget_Base {
 			]
 		);
 
-		$this->add_control(
-			'show_admin_panel',
-			[
-				'label'   => 'Show Admin Panel',
-				'type'    => \Elementor\Controls_Manager::SWITCHER,
-				'default' => 'yes',
-			]
-		);
-
 		$this->end_controls_section();
 
 		$this->start_controls_section(
@@ -73,49 +64,10 @@ class EBP_Training_Calendar_Widget extends \Elementor\Widget_Base {
 	protected function render() {
 		$settings = $this->get_settings_for_display();
 
-		?>
-		<div class="ebp-training-calendar-wrapper">
-			<?php if ( $settings['show_legend'] === 'yes' ) : ?>
-				<div class="legend">
-					<div class="legend-item">
-						<div class="legend-dot green"></div>
-						<span>Selesai</span>
-					</div>
-					<div class="legend-item">
-						<div class="legend-dot yellow"></div>
-						<span>Terjadwal</span>
-					</div>
-					<div class="legend-item">
-						<div class="legend-dot red"></div>
-						<span>Kuota Penuh</span>
-					</div>
-				</div>
-			<?php endif; ?>
+		if ( 'yes' !== $settings['show_legend'] ) {
+			echo '<style>.ebp-training-calendar-wrapper .legend{display:none}</style>';
+		}
 
-			<div class="schedule-toolbar">
-				<div class="cal-nav">
-					<button class="btn-prev" onclick="changeMonth(-1)">‹</button>
-					<span class="cal-month-label"></span>
-					<button class="btn-next" onclick="changeMonth(1)">›</button>
-				</div>
-			</div>
-
-			<div class="calendar-grid"></div>
-			<div class="day-detail"></div>
-
-			<?php if ( $settings['show_admin_panel'] === 'yes' ) : ?>
-				<div class="admin-bar">
-					<span class="admin-badge" style="display:none">🟢 Mode Admin Aktif</span>
-					<button class="btn-admin" onclick="openLoginModal()">🔒 Admin Login</button>
-				</div>
-				<div class="admin-panel" style="display:none">
-					<h3>🛠️ Panel Admin — Input & Revisi Jadwal Pelatihan</h3>
-					<div class="admin-form">
-						<!-- Form admin akan dirender oleh JavaScript -->
-					</div>
-				</div>
-			<?php endif; ?>
-		</div>
-		<?php
+		include EBP_SCHEDULER_PLUGIN_DIR . 'templates/training-calendar.php';
 	}
 }

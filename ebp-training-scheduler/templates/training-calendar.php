@@ -26,30 +26,31 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 	<div class="schedule-toolbar">
 		<div class="cal-nav">
-			<button class="btn-prev" onclick="changeMonth(-1)" aria-label="<?php esc_attr_e( 'Bulan sebelumnya', 'ebp-training-scheduler' ); ?>">‹</button>
+			<button type="button" class="btn-prev" onclick="changeMonth(-1)" aria-label="<?php esc_attr_e( 'Bulan sebelumnya', 'ebp-training-scheduler' ); ?>">&lsaquo;</button>
 			<span class="cal-month-label"></span>
-			<button class="btn-next" onclick="changeMonth(1)" aria-label="<?php esc_attr_e( 'Bulan berikutnya', 'ebp-training-scheduler' ); ?>">›</button>
+			<button type="button" class="btn-next" onclick="changeMonth(1)" aria-label="<?php esc_attr_e( 'Bulan berikutnya', 'ebp-training-scheduler' ); ?>">&rsaquo;</button>
 		</div>
 	</div>
 
 	<div class="calendar-grid"></div>
 	<div class="day-detail"></div>
 
-	<div class="admin-bar">
-		<span class="admin-badge" id="admin-badge" style="display:none">🟢 <?php esc_html_e( 'Mode Admin Aktif', 'ebp-training-scheduler' ); ?></span>
-		<button class="btn-admin" id="admin-login-btn" onclick="openLoginModal()">🔒 <?php esc_html_e( 'Admin Login', 'ebp-training-scheduler' ); ?></button>
-		<button class="btn-logout" id="admin-logout-btn" style="display:none" onclick="adminLogout()">
-			<?php esc_html_e( 'Logout', 'ebp-training-scheduler' ); ?>
-		</button>
-	</div>
-
-	<div class="admin-panel" id="admin-panel" style="display:none">
-		<h3>🛠️ <?php esc_html_e( 'Panel Admin — Input & Revisi Jadwal Pelatihan', 'ebp-training-scheduler' ); ?></h3>
-		<div class="admin-note">
-			<?php esc_html_e( 'Perubahan tersimpan otomatis di browser ini (localStorage). Username/password demo: admin / admin123', 'ebp-training-scheduler' ); ?>
+	<?php
+	// Hanya user yang benar-benar login di WordPress dan punya hak edit yang
+	// melihat tautan ini. Pengelolaan jadwal dilakukan di WP Admin, di mana
+	// pemeriksaan hak akses dan nonce ditangani WordPress.
+	if ( current_user_can( 'edit_posts' ) ) :
+		?>
+		<div class="admin-bar">
+			<span class="admin-badge">
+				<?php esc_html_e( 'Anda login sebagai pengelola', 'ebp-training-scheduler' ); ?>
+			</span>
+			<a class="btn-admin" href="<?php echo esc_url( admin_url( 'edit.php?post_type=training-schedule' ) ); ?>">
+				<?php esc_html_e( 'Kelola Jadwal Pelatihan', 'ebp-training-scheduler' ); ?>
+			</a>
+			<a class="btn-admin" href="<?php echo esc_url( admin_url( 'post-new.php?post_type=training-schedule' ) ); ?>">
+				<?php esc_html_e( 'Tambah Pelatihan', 'ebp-training-scheduler' ); ?>
+			</a>
 		</div>
-		<div class="admin-form">
-			<!-- Admin form akan dirender oleh JavaScript -->
-		</div>
-	</div>
+	<?php endif; ?>
 </div>

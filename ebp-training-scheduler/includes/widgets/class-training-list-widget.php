@@ -82,57 +82,21 @@ class EBP_Training_List_Widget extends \Elementor\Widget_Base {
 	}
 
 	protected function render() {
-		$settings  = $this->get_settings_for_display();
-		$trainings = EBP_Training_Scheduler::get_trainings( [
-			'posts_per_page' => $settings['items_per_page'],
-		] );
+		$settings = $this->get_settings_for_display();
 
-		?>
-		<div class="ebp-training-list-wrapper">
-			<div class="training-cards">
-				<?php foreach ( $trainings as $training ) : ?>
-					<?php
-					$meta = EBP_Training_Scheduler::get_training_meta( $training->ID );
-					$remaining = EBP_Training_Scheduler::get_remaining_quota( $training->ID );
-					?>
-					<div class="training-card">
-						<div class="card-header">
-							<h3><?php echo esc_html( $training->post_title ); ?></h3>
-							<?php if ( $settings['show_price'] === 'yes' ) : ?>
-								<div class="price">Rp <?php echo number_format( (int) $meta['price'] ); ?></div>
-							<?php endif; ?>
-						</div>
+		$hide = [];
+		if ( 'yes' !== $settings['show_price'] ) {
+			$hide[] = '.ebp-training-list-wrapper .card-header .price{display:none}';
+		}
+		if ( 'yes' !== $settings['show_quota'] ) {
+			$hide[] = '.ebp-training-list-wrapper .card-quota{display:none}';
+		}
+		if ( $hide ) {
+			echo '<style>' . implode( '', $hide ) . '</style>';
+		}
 
-						<div class="card-body">
-							<p><?php echo wp_trim_words( $training->post_content, 20 ); ?></p>
+		$args = [ 'per_page' => (int) $settings['items_per_page'] ];
 
-							<div class="card-dates">
-								<span>📅 <?php echo esc_html( $meta['start_date'] ); ?></span>
-								<span>s/d <?php echo esc_html( $meta['end_date'] ); ?></span>
-							</div>
-
-							<?php if ( $settings['show_quota'] === 'yes' ) : ?>
-								<div class="card-quota">
-									<div class="quota-bar">
-										<div class="quota-filled" style="width: <?php echo ( $meta['registered'] / $meta['capacity'] ) * 100; ?>%"></div>
-									</div>
-									<span class="quota-text"><?php echo esc_html( $remaining ); ?> / <?php echo esc_html( $meta['capacity'] ); ?> tersedia</span>
-								</div>
-							<?php endif; ?>
-						</div>
-
-						<div class="card-footer">
-							<a href="<?php echo esc_url( $meta['google_form_url'] ); ?>" target="_blank" class="btn-register btn-gform">
-								📋 Google Form
-							</a>
-							<a href="https://wa.me/<?php echo esc_attr( str_replace( [ '-', ' ', '+' ], '', $meta['whatsapp_number'] ) ); ?>" target="_blank" class="btn-register btn-whatsapp">
-								💬 WhatsApp
-							</a>
-						</div>
-					</div>
-				<?php endforeach; ?>
-			</div>
-		</div>
-		<?php
+		include EBP_SCHEDULER_PLUGIN_DIR . 'templates/training-list.php';
 	}
 }

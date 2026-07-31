@@ -22,10 +22,23 @@ class EBP_REST_API {
 			'permission_callback' => '__return_true',
 		] );
 
-		register_rest_route( 'ebp-scheduler/v1', '/trainings/register', [
+		// Jumlah pendaftar hanya boleh diubah oleh user yang punya hak edit di WordPress.
+		// Pendaftaran peserta sendiri lewat Google Form / WhatsApp, bukan endpoint ini,
+		// supaya angka kuota tidak bisa dinaikkan sembarang orang dari luar.
+		register_rest_route( 'ebp-scheduler/v1', '/trainings/(?P<id>\d+)/registered', [
 			'methods'             => 'POST',
-			'callback'            => [ __CLASS__, 'register_training' ],
-			'permission_callback' => '__return_true',
+			'callback'            => [ __CLASS__, 'update_registered_count' ],
+			'permission_callback' => function( $request ) {
+				return current_user_can( 'edit_post', (int) $request['id'] );
+			},
+			'args'                => [
+				'registered' => [
+					'required'          => true,
+					'validate_callback' => function( $value ) {
+						return is_numeric( $value ) && (int) $value >= 0;
+					},
+				],
+			],
 		] );
 	}
 
@@ -37,18 +50,21 @@ class EBP_REST_API {
 			$meta = EBP_Training_Scheduler::get_training_meta( $training->ID );
 
 			$data[] = [
-				'id'       => $training->ID,
-				'title'    => $training->post_title,
-				'content'  => wp_trim_words( $training->post_content, 20 ),
-				'price'    => $meta['price'],
-				'capacity' => $meta['capacity'],
-				'registered' => $meta['registered'],
-				'remaining' => EBP_Training_Scheduler::get_remaining_quota( $training->ID ),
-				'start_date' => $meta['start_date'],
-				'end_date' => $meta['end_date'],
-				'status' => $meta['status'],
-				'whatsapp' => $meta['whatsapp_number'],
-				'gform' => $meta['google_form_url'],
+				'id'            => $training->ID,
+				'title'         => $training->post_title,
+				'content'       => wp_trim_words( wp_strip_all_tags( $training->post_content ), 20 ),
+				'price'         => $meta['price'],
+				'capacity'      => (int) $meta['capacity'],
+				'registered'    => (int) $meta['registered'],
+				'remaining'     => EBP_Training_Scheduler::get_remaining_quota( $training->ID ),
+				'start_date'    => $meta['start_date'],
+				'end_date'      => $meta['end_date'],
+				'status'        => $meta['status'],
+				'gform'         => $meta['google_form_url'],
+				'whatsapp_link' => EBP_Training_Scheduler::get_whatsapp_link(
+					$meta['whatsapp_number'],
+					$training->post_title
+				),
 			];
 		}
 
@@ -66,56 +82,54 @@ class EBP_REST_API {
 		$meta = EBP_Training_Scheduler::get_training_meta( $training_id );
 
 		$data = [
-			'id'       => $training->ID,
-			'title'    => $training->post_title,
-			'content'  => $training->post_content,
-			'price'    => $meta['price'],
-			'capacity' => $meta['capacity'],
-			'registered' => $meta['registered'],
-			'remaining' => EBP_Training_Scheduler::get_remaining_quota( $training_id ),
-			'start_date' => $meta['start_date'],
-			'end_date' => $meta['end_date'],
-			'status' => $meta['status'],
-			'whatsapp' => $meta['whatsapp_number'],
-			'gform' => $meta['google_form_url'],
+			'id'            => $training->ID,
+			'title'         => $training->post_title,
+			'content'       => apply_filters( 'the_content', $training->post_content ),
+			'price'         => $meta['price'],
+			'capacity'      => (int) $meta['capacity'],
+			'registered'    => (int) $meta['registered'],
+			'remaining'     => EBP_Training_Scheduler::get_remaining_quota( $training_id ),
+			'start_date'    => $meta['start_date'],
+			'end_date'      => $meta['end_date'],
+			'status'        => $meta['status'],
+			'gform'         => $meta['google_form_url'],
+			'whatsapp_link' => EBP_Training_Scheduler::get_whatsapp_link(
+				$meta['whatsapp_number'],
+				$training->post_title
+			),
 		];
 
 		return rest_ensure_response( $data );
 	}
 
-	public static function register_training( $request ) {
-		$body = $request->get_json_params();
-
-		if ( ! isset( $body['training_id'] ) ) {
-			return new WP_Error( 'invalid', 'Training ID required', [ 'status' => 400 ] );
-		}
-
-		$training_id = absint( $body['training_id'] );
+	/**
+	 * Set jumlah pendaftar untuk sebuah pelatihan (khusus admin/editor).
+	 */
+	public static function update_registered_count( $request ) {
+		$training_id = (int) $request['id'];
 		$training    = get_post( $training_id );
 
-		if ( ! $training || $training->post_type !== 'training-schedule' ) {
-			return new WP_Error( 'not_found', 'Training not found', [ 'status' => 404 ] );
+		if ( ! $training || 'training-schedule' !== $training->post_type ) {
+			return new WP_Error( 'not_found', 'Pelatihan tidak ditemukan', [ 'status' => 404 ] );
 		}
 
-		$meta = EBP_Training_Scheduler::get_training_meta( $training_id );
+		$registered = (int) $request['registered'];
+		$capacity   = (int) get_post_meta( $training_id, '_training_capacity', true );
 
-		if ( $meta['registered'] >= $meta['capacity'] ) {
-			return new WP_Error( 'full', 'Quota sudah penuh', [ 'status' => 400 ] );
+		if ( $capacity > 0 && $registered > $capacity ) {
+			return new WP_Error(
+				'over_capacity',
+				sprintf( 'Jumlah pendaftar (%d) melebihi kapasitas (%d)', $registered, $capacity ),
+				[ 'status' => 400 ]
+			);
 		}
 
-		if ( EBP_Training_Scheduler::increment_registered( $training_id ) ) {
-			$updated_meta = EBP_Training_Scheduler::get_training_meta( $training_id );
+		EBP_Training_Scheduler::update_training_meta( $training_id, [ 'registered' => $registered ] );
 
-			return rest_ensure_response( [
-				'success' => true,
-				'message' => 'Berhasil terdaftar',
-				'registered' => $updated_meta['registered'],
-				'remaining' => EBP_Training_Scheduler::get_remaining_quota( $training_id ),
-				'whatsapp' => $meta['whatsapp_number'],
-				'gform' => $meta['google_form_url'],
-			] );
-		}
-
-		return new WP_Error( 'error', 'Gagal mendaftar', [ 'status' => 500 ] );
+		return rest_ensure_response( [
+			'success'    => true,
+			'registered' => $registered,
+			'remaining'  => EBP_Training_Scheduler::get_remaining_quota( $training_id ),
+		] );
 	}
 }

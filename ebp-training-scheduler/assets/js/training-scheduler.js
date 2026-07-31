@@ -1,263 +1,268 @@
 /**
  * EBP Training Scheduler - Frontend JavaScript
+ *
+ * Catatan: plugin ini tidak punya sistem login sendiri. Hak akses admin
+ * sepenuhnya mengikuti login WordPress (dicek di sisi server lewat
+ * current_user_can), jadi tidak ada password yang disimpan di file ini.
  */
 
 (function() {
   'use strict';
 
-  let currentMonth = new Date();
-  let trainings = [];
-  let adminMode = false;
-  const ADMIN_STORAGE_KEY = 'ebp_admin_mode';
+  var currentMonth = new Date();
+  var trainings = [];
 
-  // Initialize
+  var MONTH_NAMES = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+  ];
+  var DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
   document.addEventListener('DOMContentLoaded', function() {
-    loadTrainings();
+    if (!document.querySelector('.calendar-grid')) {
+      return;
+    }
     renderCalendar();
-    checkAdminMode();
+    loadTrainings();
   });
 
-  // Load trainings from REST API
+  /** Format tanggal lokal sebagai YYYY-MM-DD (hindari toISOString yang bergeser karena UTC). */
+  function toDateKey(date) {
+    var m = String(date.getMonth() + 1).padStart(2, '0');
+    var d = String(date.getDate()).padStart(2, '0');
+    return date.getFullYear() + '-' + m + '-' + d;
+  }
+
+  function formatRupiah(value) {
+    var number = parseInt(value, 10);
+    if (isNaN(number)) {
+      return '';
+    }
+    return 'Rp ' + number.toLocaleString('id-ID');
+  }
+
+  function escapeHtml(text) {
+    var div = document.createElement('div');
+    div.textContent = text == null ? '' : String(text);
+    return div.innerHTML;
+  }
+
   async function loadTrainings() {
     try {
-      const response = await fetch(ebpScheduler.restUrl + '/trainings');
+      var response = await fetch(ebpScheduler.restUrl + '/trainings');
+      if (!response.ok) {
+        throw new Error('HTTP ' + response.status);
+      }
       trainings = await response.json();
       renderCalendar();
     } catch (error) {
-      console.error('Error loading trainings:', error);
+      console.error('EBP Scheduler: gagal memuat jadwal pelatihan', error);
+      var grid = document.querySelector('.calendar-grid');
+      if (grid && !trainings.length) {
+        var notice = document.querySelector('.ebp-load-error');
+        if (!notice) {
+          notice = document.createElement('div');
+          notice.className = 'ebp-load-error';
+          notice.textContent = 'Jadwal pelatihan gagal dimuat. Silakan muat ulang halaman.';
+          grid.parentNode.insertBefore(notice, grid);
+        }
+      }
     }
   }
 
-  // Render calendar
-  function renderCalendar() {
-    const year = currentMonth.getFullYear();
-    const month = currentMonth.getMonth();
-    const firstDay = new Date(year, month, 1);
-    const lastDay = new Date(year, month + 1, 0);
-    const daysInMonth = lastDay.getDate();
-    const startDate = new Date(firstDay);
-    startDate.setDate(startDate.getDate() - firstDay.getDay());
+  /** Pelatihan yang aktif pada tanggal tertentu (inklusif start s/d end). */
+  function trainingsOnDate(dateKey) {
+    return trainings.filter(function(t) {
+      if (!t.start_date) {
+        return false;
+      }
+      var end = t.end_date || t.start_date;
+      return dateKey >= t.start_date && dateKey <= end;
+    });
+  }
 
-    // Update month label
-    const monthLabel = document.querySelector('.cal-month-label');
-    if (monthLabel) {
-      const monthName = firstDay.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
-      monthLabel.textContent = monthName;
+  /** green = sudah selesai, red = kuota penuh, yellow = masih terjadwal. */
+  function trainingStatus(training) {
+    var todayKey = toDateKey(new Date());
+    var end = training.end_date || training.start_date;
+
+    if (end && end < todayKey) {
+      return 'green';
+    }
+    if (Number(training.remaining) <= 0) {
+      return 'red';
+    }
+    return 'yellow';
+  }
+
+  function renderCalendar() {
+    var calendarGrid = document.querySelector('.calendar-grid');
+    if (!calendarGrid) {
+      return;
     }
 
-    // Render calendar grid
-    const calendarGrid = document.querySelector('.calendar-grid');
-    if (!calendarGrid) return;
+    var year = currentMonth.getFullYear();
+    var month = currentMonth.getMonth();
+    var firstDay = new Date(year, month, 1);
+
+    var monthLabel = document.querySelector('.cal-month-label');
+    if (monthLabel) {
+      monthLabel.textContent = MONTH_NAMES[month] + ' ' + year;
+    }
 
     calendarGrid.innerHTML = '';
 
-    // Day headers
-    const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
-    dayNames.forEach(day => {
-      const header = document.createElement('div');
+    DAY_NAMES.forEach(function(day) {
+      var header = document.createElement('div');
       header.className = 'calendar-day-header';
       header.textContent = day;
-      header.style.fontWeight = '600';
-      header.style.textAlign = 'center';
-      header.style.padding = '8px';
-      header.style.color = 'var(--muted)';
       calendarGrid.appendChild(header);
     });
 
-    // Calendar days
-    const today = new Date();
-    let currentDate = new Date(startDate);
+    var cursor = new Date(year, month, 1 - firstDay.getDay());
+    var todayKey = toDateKey(new Date());
 
-    for (let i = 0; i < 42; i++) {
-      const day = currentDate.getDate();
-      const dayElement = document.createElement('div');
+    for (var i = 0; i < 42; i++) {
+      var dateKey = toDateKey(cursor);
+      var dayTrainings = trainingsOnDate(dateKey);
+
+      var dayElement = document.createElement('div');
       dayElement.className = 'calendar-day';
 
-      if (currentDate.getMonth() !== month) {
+      if (cursor.getMonth() !== month) {
         dayElement.classList.add('other-month');
       }
-
-      if (
-        currentDate.getDate() === today.getDate() &&
-        currentDate.getMonth() === today.getMonth() &&
-        currentDate.getFullYear() === today.getFullYear()
-      ) {
+      if (dateKey === todayKey) {
         dayElement.classList.add('today');
       }
-
-      const dateStr = currentDate.toISOString().split('T')[0];
-      const dayTrainings = trainings.filter(t => {
-        const startDate = new Date(t.start_date);
-        const endDate = new Date(t.end_date);
-        return dateStr >= startDate.toISOString().split('T')[0] &&
-               dateStr <= endDate.toISOString().split('T')[0];
-      });
-
-      if (dayTrainings.length > 0) {
+      if (dayTrainings.length) {
         dayElement.classList.add('has-events');
       }
 
-      dayElement.innerHTML = `
-        <div class="day-number">${day}</div>
-        ${dayTrainings.map(t => {
-          const status = t.remaining === 0 ? 'red' : (new Date(t.end_date) < today ? 'green' : 'yellow');
-          return `<div class="event-indicator ${status}"></div>`;
-        }).join('')}
-      `;
+      var indicators = dayTrainings.map(function(t) {
+        return '<div class="event-indicator ' + trainingStatus(t) + '"></div>';
+      }).join('');
 
-      dayElement.addEventListener('click', () => showDayDetail(dateStr, dayTrainings));
+      dayElement.innerHTML =
+        '<div class="day-number">' + cursor.getDate() + '</div>' +
+        '<div class="event-indicators">' + indicators + '</div>';
+
+      if (dayTrainings.length) {
+        dayElement.setAttribute('role', 'button');
+        dayElement.setAttribute('tabindex', '0');
+        dayElement.dataset.date = dateKey;
+        dayElement.addEventListener('click', onDayActivate);
+        dayElement.addEventListener('keydown', function(event) {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onDayActivate.call(this, event);
+          }
+        });
+      }
 
       calendarGrid.appendChild(dayElement);
-      currentDate.setDate(currentDate.getDate() + 1);
+      cursor.setDate(cursor.getDate() + 1);
     }
   }
 
-  // Show day detail
-  function showDayDetail(dateStr, dayTrainings) {
-    const dayDetail = document.querySelector('.day-detail');
-    if (!dayDetail) return;
+  function onDayActivate() {
+    var dateKey = this.dataset.date;
+    showDayDetail(dateKey, trainingsOnDate(dateKey));
+  }
 
-    if (dayTrainings.length === 0) {
+  function showDayDetail(dateKey, dayTrainings) {
+    var dayDetail = document.querySelector('.day-detail');
+    if (!dayDetail) {
+      return;
+    }
+
+    if (!dayTrainings.length) {
       dayDetail.classList.remove('active');
       return;
     }
 
-    const date = new Date(dateStr);
-    const dateText = date.toLocaleDateString('id-ID', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
+    var parts = dateKey.split('-');
+    var date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    var dateText = date.toLocaleDateString('id-ID', {
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
     });
 
-    let html = `
-      <div class="day-detail-header">
-        <h3>Pelatihan - ${dateText}</h3>
-        <button class="day-detail-close" onclick="closeDayDetail()">×</button>
-      </div>
-    `;
+    var html =
+      '<div class="day-detail-header">' +
+        '<h3>Pelatihan — ' + escapeHtml(dateText) + '</h3>' +
+        '<button type="button" class="day-detail-close" aria-label="Tutup">&times;</button>' +
+      '</div>';
 
-    dayTrainings.forEach(training => {
-      const isFull = training.remaining === 0;
-      const isEnded = new Date(training.end_date) < new Date();
+    dayTrainings.forEach(function(training) {
+      var capacity = Number(training.capacity) || 0;
+      var registered = Number(training.registered) || 0;
+      var remaining = Number(training.remaining) || 0;
+      var progress = capacity > 0 ? (registered / capacity) * 100 : 0;
+      var isFull = remaining <= 0;
+      var price = formatRupiah(training.price);
 
-      html += `
-        <div class="training-item">
-          <h4>${training.title}</h4>
-          <div class="training-item-meta">
-            <span>📅 ${training.start_date} s/d ${training.end_date}</span>
-            <span>👥 ${training.registered}/${training.capacity}</span>
-          </div>
-          ${training.price ? `<div class="training-item-price">Rp ${parseInt(training.price).toLocaleString('id-ID')}</div>` : ''}
-          <div class="training-item-quota">
-            <div class="quota-bar">
-              <div class="quota-filled" style="width: ${(training.registered / training.capacity) * 100}%"></div>
-            </div>
-            <span class="quota-text">${training.remaining} / ${training.capacity} tersedia</span>
-          </div>
-          <div class="training-item-actions">
-            ${training.gform ? `<a href="${training.gform}" target="_blank" class="btn-register btn-gform">📋 Google Form</a>` : ''}
-            ${training.whatsapp ? `<a href="https://wa.me/${training.whatsapp.replace(/[^0-9]/g, '')}" target="_blank" class="btn-register btn-whatsapp">💬 WhatsApp</a>` : ''}
-          </div>
-        </div>
-      `;
+      html +=
+        '<div class="training-item">' +
+          '<h4>' + escapeHtml(training.title) + '</h4>' +
+          '<div class="training-item-meta">' +
+            '<span>📅 ' + escapeHtml(training.start_date) +
+              (training.end_date && training.end_date !== training.start_date
+                ? ' s/d ' + escapeHtml(training.end_date) : '') +
+            '</span>' +
+            '<span>👥 ' + registered + '/' + capacity + '</span>' +
+          '</div>' +
+          (price ? '<div class="training-item-price">' + price + '</div>' : '') +
+          '<div class="training-item-quota">' +
+            '<div class="quota-bar"><div class="quota-filled" style="width:' + progress + '%"></div></div>' +
+            '<span class="quota-text">' +
+              (isFull ? 'Kuota penuh' : remaining + ' dari ' + capacity + ' kursi tersedia') +
+            '</span>' +
+          '</div>' +
+          renderActions(training, isFull) +
+        '</div>';
     });
 
     dayDetail.innerHTML = html;
     dayDetail.classList.add('active');
+
+    var closeBtn = dayDetail.querySelector('.day-detail-close');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function() {
+        dayDetail.classList.remove('active');
+      });
+    }
   }
 
-  // Close day detail
-  window.closeDayDetail = function() {
-    const dayDetail = document.querySelector('.day-detail');
-    if (dayDetail) {
-      dayDetail.classList.remove('active');
+  function renderActions(training, isFull) {
+    if (isFull) {
+      return '<div class="training-item-actions">' +
+        '<span class="btn-register btn-disabled">Kuota penuh</span>' +
+        '</div>';
     }
-  };
 
-  // Change month
+    var buttons = '';
+
+    if (training.gform) {
+      buttons += '<a href="' + encodeURI(training.gform) + '" target="_blank" rel="noopener noreferrer" ' +
+        'class="btn-register btn-gform">📋 Daftar via Google Form</a>';
+    }
+    if (training.whatsapp_link) {
+      buttons += '<a href="' + encodeURI(training.whatsapp_link) + '" target="_blank" rel="noopener noreferrer" ' +
+        'class="btn-register btn-whatsapp">💬 Tanya via WhatsApp</a>';
+    }
+
+    if (!buttons) {
+      return '<div class="training-item-actions">' +
+        '<span class="btn-register btn-disabled">Info pendaftaran menyusul</span>' +
+        '</div>';
+    }
+
+    return '<div class="training-item-actions">' + buttons + '</div>';
+  }
+
   window.changeMonth = function(offset) {
+    currentMonth.setDate(1);
     currentMonth.setMonth(currentMonth.getMonth() + offset);
     renderCalendar();
-  };
-
-  // Admin functions
-  function checkAdminMode() {
-    adminMode = localStorage.getItem(ADMIN_STORAGE_KEY) === 'true';
-    updateAdminUI();
-  }
-
-  window.openLoginModal = function() {
-    const modal = document.querySelector('.modal-overlay') || createLoginModal();
-    modal.classList.add('active');
-  };
-
-  window.adminLogout = function() {
-    localStorage.removeItem(ADMIN_STORAGE_KEY);
-    adminMode = false;
-    updateAdminUI();
-  };
-
-  window.handleAdminLogin = async function() {
-    const username = document.getElementById('admin-username')?.value;
-    const password = document.getElementById('admin-password')?.value;
-
-    if (!username || !password) {
-      alert('Masukkan username dan password');
-      return;
-    }
-
-    // Simple demo authentication (in production, use proper auth)
-    if (username === 'admin' && password === 'admin123') {
-      localStorage.setItem(ADMIN_STORAGE_KEY, 'true');
-      adminMode = true;
-      updateAdminUI();
-      document.querySelector('.modal-overlay')?.classList.remove('active');
-    } else {
-      alert('Username atau password salah');
-    }
-  };
-
-  function updateAdminUI() {
-    const badge = document.getElementById('admin-badge');
-    const loginBtn = document.getElementById('admin-login-btn');
-    const logoutBtn = document.getElementById('admin-logout-btn');
-    const adminPanel = document.getElementById('admin-panel');
-
-    if (badge) badge.style.display = adminMode ? 'inline-block' : 'none';
-    if (loginBtn) loginBtn.style.display = adminMode ? 'none' : 'block';
-    if (logoutBtn) logoutBtn.style.display = adminMode ? 'block' : 'none';
-    if (adminPanel) adminPanel.style.display = adminMode ? 'block' : 'none';
-  }
-
-  function createLoginModal() {
-    const overlay = document.createElement('div');
-    overlay.className = 'modal-overlay';
-    overlay.innerHTML = `
-      <div class="modal">
-        <h2>🔒 Admin Login</h2>
-        <form onsubmit="return false;">
-          <div class="form-group">
-            <label>Username</label>
-            <input type="text" id="admin-username" placeholder="Masukkan username">
-          </div>
-          <div class="form-group">
-            <label>Password</label>
-            <input type="password" id="admin-password" placeholder="Masukkan password">
-          </div>
-          <button type="button" class="btn-submit" onclick="handleAdminLogin()">Login</button>
-        </form>
-      </div>
-    `;
-    document.body.appendChild(overlay);
-    return overlay;
-  }
-
-  // Export for testing
-  window.ebpTrainingScheduler = {
-    loadTrainings,
-    renderCalendar,
-    currentMonth,
-    trainings
   };
 })();

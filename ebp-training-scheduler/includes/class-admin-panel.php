@@ -9,6 +9,7 @@ class EBP_Admin_Panel {
 		add_action( 'add_meta_boxes', [ __CLASS__, 'add_meta_boxes' ] );
 		add_action( 'save_post', [ __CLASS__, 'save_training_meta' ] );
 		add_action( 'admin_menu', [ __CLASS__, 'add_admin_menu' ] );
+		add_action( 'admin_init', [ __CLASS__, 'register_settings' ] );
 	}
 
 	public static function add_admin_menu() {
@@ -19,6 +20,68 @@ class EBP_Admin_Panel {
 			'manage_options',
 			'ebp-training-settings',
 			[ __CLASS__, 'render_settings_page' ]
+		);
+	}
+
+	public static function register_settings() {
+		register_setting( 'ebp_training_settings', 'ebp_default_whatsapp', [
+			'type'              => 'string',
+			'sanitize_callback' => 'sanitize_text_field',
+			'default'           => '',
+		] );
+
+		register_setting( 'ebp_training_settings', 'ebp_default_google_form', [
+			'type'              => 'string',
+			'sanitize_callback' => 'esc_url_raw',
+			'default'           => '',
+		] );
+
+		add_settings_section(
+			'ebp_registration_defaults',
+			'Default Registrasi',
+			function() {
+				echo '<p>Nilai di sini dipakai untuk semua pelatihan yang tidak mengisi nomor WhatsApp / Google Form sendiri. Jadi Anda cukup mengisi sekali di sini.</p>';
+			},
+			'ebp-training-settings'
+		);
+
+		add_settings_field(
+			'ebp_default_whatsapp',
+			'Nomor WhatsApp Default',
+			function() {
+				$value     = get_option( 'ebp_default_whatsapp', '' );
+				$formatted = EBP_Training_Scheduler::format_whatsapp_number( $value );
+				?>
+				<input type="text" name="ebp_default_whatsapp" class="regular-text"
+					value="<?php echo esc_attr( $value ); ?>" placeholder="081210461609" />
+				<p class="description">
+					Boleh format lokal (<code>081210461609</code>) — otomatis dikonversi ke format internasional.
+					<?php if ( $formatted ) : ?>
+						<br>Link yang dipakai: <code>https://wa.me/<?php echo esc_html( $formatted ); ?></code>
+					<?php endif; ?>
+				</p>
+				<?php
+			},
+			'ebp-training-settings',
+			'ebp_registration_defaults'
+		);
+
+		add_settings_field(
+			'ebp_default_google_form',
+			'Google Form URL Default',
+			function() {
+				$value = get_option( 'ebp_default_google_form', '' );
+				?>
+				<input type="url" name="ebp_default_google_form" class="regular-text"
+					value="<?php echo esc_attr( $value ); ?>" placeholder="https://forms.gle/..." />
+				<p class="description">
+					Kosongkan dulu kalau Google Form belum siap — tombol Google Form otomatis disembunyikan
+					sampai URL-nya diisi. Tombol WhatsApp tetap tampil.
+				</p>
+				<?php
+			},
+			'ebp-training-settings',
+			'ebp_registration_defaults'
 		);
 	}
 
@@ -183,12 +246,21 @@ class EBP_Admin_Panel {
 	public static function render_settings_page() {
 		?>
 		<div class="wrap">
-			<h1>EBP Training Scheduler - Settings</h1>
+			<h1>EBP Training Scheduler — Settings</h1>
 			<form method="post" action="options.php">
-				<?php settings_fields( 'ebp-training-settings' ); ?>
+				<?php settings_fields( 'ebp_training_settings' ); ?>
 				<?php do_settings_sections( 'ebp-training-settings' ); ?>
-				<?php submit_button(); ?>
+				<?php submit_button( 'Simpan Pengaturan' ); ?>
 			</form>
+
+			<hr>
+
+			<h2>Cara Menampilkan di Halaman</h2>
+			<p>Pakai salah satu shortcode berikut, atau widget Elementor <strong>EBP Training Calendar</strong> / <strong>EBP Training List</strong>:</p>
+			<p>
+				<code>[ebp-training-calendar]</code> — tampilan kalender<br>
+				<code>[ebp-training-list per_page="6"]</code> — tampilan kartu/grid
+			</p>
 		</div>
 		<?php
 	}

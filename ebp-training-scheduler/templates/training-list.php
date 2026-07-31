@@ -51,16 +51,31 @@ $trainings = EBP_Training_Scheduler::get_trainings( [
 				</div>
 
 				<div class="card-footer">
-					<?php if ( $meta['google_form_url'] ) : ?>
-						<a href="<?php echo esc_url( $meta['google_form_url'] ); ?>" target="_blank" rel="noopener" class="btn-register btn-gform">
-							📋 Google Form
-						</a>
-					<?php endif; ?>
+					<?php
+					$whatsapp_link = EBP_Training_Scheduler::get_whatsapp_link(
+						$meta['whatsapp_number'],
+						$training->post_title
+					);
 
-					<?php if ( $meta['whatsapp_number'] ) : ?>
-						<a href="<?php echo esc_url( 'https://wa.me/' . preg_replace( '/[^0-9]/', '', $meta['whatsapp_number'] ) ); ?>" target="_blank" rel="noopener" class="btn-register btn-whatsapp">
-							💬 WhatsApp
-						</a>
+					if ( 0 === $remaining ) :
+						?>
+						<span class="btn-register btn-disabled"><?php esc_html_e( 'Kuota penuh', 'ebp-training-scheduler' ); ?></span>
+					<?php else : ?>
+						<?php if ( $meta['google_form_url'] ) : ?>
+							<a href="<?php echo esc_url( $meta['google_form_url'] ); ?>" target="_blank" rel="noopener noreferrer" class="btn-register btn-gform">
+								📋 <?php esc_html_e( 'Daftar', 'ebp-training-scheduler' ); ?>
+							</a>
+						<?php endif; ?>
+
+						<?php if ( $whatsapp_link ) : ?>
+							<a href="<?php echo esc_url( $whatsapp_link ); ?>" target="_blank" rel="noopener noreferrer" class="btn-register btn-whatsapp">
+								💬 WhatsApp
+							</a>
+						<?php endif; ?>
+
+						<?php if ( ! $meta['google_form_url'] && ! $whatsapp_link ) : ?>
+							<span class="btn-register btn-disabled"><?php esc_html_e( 'Info pendaftaran menyusul', 'ebp-training-scheduler' ); ?></span>
+						<?php endif; ?>
 					<?php endif; ?>
 				</div>
 			</div>

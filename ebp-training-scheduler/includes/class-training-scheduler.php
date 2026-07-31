@@ -13,6 +13,11 @@ class EBP_Training_Scheduler {
 	public static function activate() {
 		self::register_post_type();
 		self::register_taxonomies();
+
+		// Nilai awal supaya tombol WhatsApp langsung berfungsi setelah aktivasi.
+		// Bisa diubah kapan saja di Training Schedule > Settings.
+		add_option( 'ebp_default_whatsapp', '081210461609' );
+		add_option( 'ebp_default_google_form', '' );
 	}
 
 	public static function register_post_type() {
@@ -67,16 +72,68 @@ class EBP_Training_Scheduler {
 	}
 
 	public static function get_training_meta( $training_id ) {
+		// Nomor WhatsApp dan Google Form bisa diisi per-pelatihan. Kalau kosong,
+		// pakai default global dari halaman Settings.
+		$whatsapp = get_post_meta( $training_id, '_whatsapp_number', true );
+		if ( ! $whatsapp ) {
+			$whatsapp = get_option( 'ebp_default_whatsapp', '' );
+		}
+
+		$gform = get_post_meta( $training_id, '_google_form_url', true );
+		if ( ! $gform ) {
+			$gform = get_option( 'ebp_default_google_form', '' );
+		}
+
 		return [
 			'start_date'      => get_post_meta( $training_id, '_training_start_date', true ),
 			'end_date'        => get_post_meta( $training_id, '_training_end_date', true ),
 			'price'           => get_post_meta( $training_id, '_training_price', true ),
 			'capacity'        => get_post_meta( $training_id, '_training_capacity', true ),
 			'registered'      => (int) get_post_meta( $training_id, '_training_registered', true ) ?: 0,
-			'whatsapp_number' => get_post_meta( $training_id, '_whatsapp_number', true ),
-			'google_form_url' => get_post_meta( $training_id, '_google_form_url', true ),
+			'whatsapp_number' => $whatsapp,
+			'google_form_url' => $gform,
 			'status'          => get_post_meta( $training_id, '_training_status', true ) ?: 'upcoming',
 		];
+	}
+
+	/**
+	 * Ubah nomor lokal (0812...) menjadi format internasional yang dipakai wa.me (62812...).
+	 */
+	public static function format_whatsapp_number( $number ) {
+		$digits = preg_replace( '/[^0-9]/', '', (string) $number );
+
+		if ( '' === $digits ) {
+			return '';
+		}
+
+		if ( strpos( $digits, '0' ) === 0 ) {
+			$digits = '62' . substr( $digits, 1 );
+		}
+
+		return $digits;
+	}
+
+	/**
+	 * Link wa.me lengkap, dengan pesan awal berisi nama pelatihan.
+	 */
+	public static function get_whatsapp_link( $number, $training_title = '' ) {
+		$formatted = self::format_whatsapp_number( $number );
+
+		if ( '' === $formatted ) {
+			return '';
+		}
+
+		$url = 'https://wa.me/' . $formatted;
+
+		if ( $training_title ) {
+			$message = sprintf(
+				'Halo, saya ingin mendaftar pelatihan "%s". Mohon informasi selanjutnya.',
+				$training_title
+			);
+			$url = add_query_arg( 'text', rawurlencode( $message ), $url );
+		}
+
+		return $url;
 	}
 
 	public static function update_training_meta( $training_id, $meta ) {
