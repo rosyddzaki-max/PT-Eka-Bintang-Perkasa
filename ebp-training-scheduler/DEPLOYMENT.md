@@ -33,45 +33,44 @@ Verifikasi tampilan publik (sebagai pengunjung anonim, tanpa cookie login):
 | `GET /wp-json/ebp-scheduler/v1/trainings` | HTTP 200, `[]` (belum ada jadwal) |
 | Halaman `/`, `/about-us/`, `/career/` | HTTP 200, tidak terpengaruh |
 
-## Belum Selesai — Butuh Akun Administrator
+- **Item menu "Training" live di navbar** — menu item ID `5755`, di menu
+  `Primary` (ID `26`), posisi 6 (setelah *Our Product*, sebelum *Contact Us*).
+  Mengarah ke `/training-schedule/`.
 
-**Item "Training Schedule" belum masuk ke menu navigasi atas.**
+### Struktur navbar sekarang
 
-Akun yang dipakai untuk deployment (`editor editor 2`) berperan **Editor**,
-tidak punya kapabilitas `edit_theme_options`. Terkonfirmasi lewat dua jalur:
+| Item | Tujuan |
+|---|---|
+| Home | `/` |
+| About Us | `/about-us/` |
+| └ Safety Equipment | `/safety-equipment/` |
+| Career | `/career/` |
+| Our Product | `#` |
+| └ CCU Offshore | `/ccu-offshore/` |
+| └ Open Basket | `/open-basket/` |
+| **Training** | **`/training-schedule/`** ← baru |
+| Contact Us | `https://wa.me/6281314583135` |
 
-- `GET /wp-admin/nav-menus.php` → **HTTP 403**
-- `POST /wp-json/wp/v2/menu-items` → **HTTP 403**,
-  `rest_cannot_create` — "Sorry, you are not allowed to create posts as this user."
-
-Membaca menu diizinkan, menulis tidak. Ini batas hak akses WordPress yang sah,
-bukan bug — jadi hanya Administrator yang bisa menambahkannya.
-
-### Struktur menu saat ini
-
-Menu **"Primary"** (ID `26`) adalah navbar atas:
-
-| Urutan | Item | Tujuan |
-|---|---|---|
-| 1 | Home | `/` |
-| 2 | About Us | `/about-us/` |
-| — | └ Safety Equipment | `/safety-equipment/` |
-| 4 | Career | `/career/` |
-| 5 | Our Product | `#` |
-| — | └ CCU Offshore | `/ccu-offshore/` |
-| — | └ Open Basket | `/open-basket/` |
+Muncul di navbar desktop (`#menu-primary`) dan mobile (`#menu-primary-1`)
+sekaligus, karena keduanya memakai menu `Primary` yang sama. Item ter-highlight
+sebagai halaman aktif saat dibuka.
 
 Menu lain: **"Menu 2"** (ID `19`) — 1 item, `SCOPE OF WORK`. Bukan navbar utama.
 
-### Langkah yang perlu dijalankan Administrator
+### Pengaturan terverifikasi
 
-1. WP Admin → **Appearance → Menus**
-2. Pilih menu **Primary** di dropdown "Select a menu to edit"
-3. Panel kiri **Pages** → centang **Training Schedule** → **Add to Menu**
-4. Geser posisinya (misal setelah *Career*) → **Save Menu**
+| | |
+|---|---|
+| Plugin di `plugins.php` | baris `active` |
+| WhatsApp default | `081210461609` → `https://wa.me/6281210461609` |
+| Google Form default | kosong (tombolnya tersembunyi sampai diisi) |
 
-Item akan muncul di navbar desktop dan mobile sekaligus, karena keduanya
-memakai menu `Primary` yang sama.
+### Regresi
+
+Semua halaman dicek anonim setelah perubahan — `/`, `/about-us/`,
+`/safety-equipment/`, `/career/`, `/ccu-offshore/`, `/open-basket/`,
+`/training-schedule/`: semuanya HTTP 200, item Training muncul di navbar,
+dan tidak ada error/warning PHP yang bocor ke output.
 
 ## Langkah Berikutnya
 
