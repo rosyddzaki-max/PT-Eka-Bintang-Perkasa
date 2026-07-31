@@ -1,268 +1,340 @@
 /**
- * EBP Training Scheduler - Frontend JavaScript
+ * EBP Training Scheduler — tampilan publik.
  *
- * Catatan: plugin ini tidak punya sistem login sendiri. Hak akses admin
- * sepenuhnya mengikuti login WordPress (dicek di sisi server lewat
- * current_user_can), jadi tidak ada password yang disimpan di file ini.
+ * Tidak ada sistem login di sini. Hak akses pengelola mengikuti login
+ * WordPress dan diperiksa di sisi server, jadi tidak ada kredensial
+ * apa pun di file ini.
  */
 
-(function() {
+(function () {
   'use strict';
 
-  var currentMonth = new Date();
+  var MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  var DOW = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
   var trainings = [];
+  var cursor = new Date();
+  var selectedKey = null;
 
-  var MONTH_NAMES = [
-    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-  ];
-  var DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
-
-  document.addEventListener('DOMContentLoaded', function() {
-    if (!document.querySelector('.calendar-grid')) {
-      return;
+  document.addEventListener('DOMContentLoaded', function () {
+    initCatalogFilter();
+    if (document.querySelector('.ebp-cal-grid')) {
+      cursor.setDate(1);
+      renderCalendar();
+      bindNav();
+      loadTrainings();
     }
-    renderCalendar();
-    loadTrainings();
   });
 
-  /** Format tanggal lokal sebagai YYYY-MM-DD (hindari toISOString yang bergeser karena UTC). */
-  function toDateKey(date) {
-    var m = String(date.getMonth() + 1).padStart(2, '0');
-    var d = String(date.getDate()).padStart(2, '0');
-    return date.getFullYear() + '-' + m + '-' + d;
+  /* ------------------------------------------------------------- utilitas */
+
+  /** YYYY-MM-DD dari komponen tanggal lokal — toISOString() akan bergeser ke UTC. */
+  function dateKey(date) {
+    return date.getFullYear() + '-' +
+      String(date.getMonth() + 1).padStart(2, '0') + '-' +
+      String(date.getDate()).padStart(2, '0');
   }
 
-  function formatRupiah(value) {
-    var number = parseInt(value, 10);
-    if (isNaN(number)) {
-      return '';
-    }
-    return 'Rp ' + number.toLocaleString('id-ID');
+  function parseKey(key) {
+    var p = String(key).split('-');
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
   }
 
-  function escapeHtml(text) {
-    var div = document.createElement('div');
-    div.textContent = text == null ? '' : String(text);
-    return div.innerHTML;
+  function todayKey() {
+    return dateKey(new Date());
   }
 
-  async function loadTrainings() {
-    try {
-      var response = await fetch(ebpScheduler.restUrl + '/trainings');
-      if (!response.ok) {
-        throw new Error('HTTP ' + response.status);
-      }
-      trainings = await response.json();
-      renderCalendar();
-    } catch (error) {
-      console.error('EBP Scheduler: gagal memuat jadwal pelatihan', error);
-      var grid = document.querySelector('.calendar-grid');
-      if (grid && !trainings.length) {
-        var notice = document.querySelector('.ebp-load-error');
-        if (!notice) {
-          notice = document.createElement('div');
-          notice.className = 'ebp-load-error';
-          notice.textContent = 'Jadwal pelatihan gagal dimuat. Silakan muat ulang halaman.';
-          grid.parentNode.insertBefore(notice, grid);
-        }
-      }
-    }
-  }
-
-  /** Pelatihan yang aktif pada tanggal tertentu (inklusif start s/d end). */
-  function trainingsOnDate(dateKey) {
-    return trainings.filter(function(t) {
-      if (!t.start_date) {
-        return false;
-      }
-      var end = t.end_date || t.start_date;
-      return dateKey >= t.start_date && dateKey <= end;
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
 
-  /** green = sudah selesai, red = kuota penuh, yellow = masih terjadwal. */
-  function trainingStatus(training) {
-    var todayKey = toDateKey(new Date());
-    var end = training.end_date || training.start_date;
+  function longDate(key) {
+    var d = parseKey(key);
+    return DOW[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+  }
 
-    if (end && end < todayKey) {
-      return 'green';
+  function shortRange(training) {
+    var s = parseKey(training.start_date);
+    var out = s.getDate() + ' ' + MONTHS[s.getMonth()].slice(0, 3);
+    if (training.end_date && training.end_date !== training.start_date) {
+      var e = parseKey(training.end_date);
+      out += '–' + e.getDate() + ' ' + MONTHS[e.getMonth()].slice(0, 3);
     }
-    if (Number(training.remaining) <= 0) {
-      return 'red';
-    }
-    return 'yellow';
+    return out;
+  }
+
+  /* --------------------------------------------------- filter katalog */
+
+  function initCatalogFilter() {
+    var buttons = document.querySelectorAll('.ebp-filter');
+    if (!buttons.length) return;
+
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var cat = btn.dataset.cat;
+
+        buttons.forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+
+        document.querySelectorAll('.ebp-course').forEach(function (card) {
+          card.hidden = !(cat === 'all' || card.dataset.cat === cat);
+        });
+      });
+    });
+  }
+
+  /* ------------------------------------------------------------ data */
+
+  function loadTrainings() {
+    if (typeof ebpScheduler === 'undefined') return;
+
+    fetch(ebpScheduler.restUrl + '/trainings')
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        trainings = Array.isArray(data) ? data.filter(function (t) { return t.start_date; }) : [];
+        renderCalendar();
+        renderUpcoming();
+      })
+      .catch(function (err) {
+        console.error('EBP Scheduler: gagal memuat jadwal', err);
+        showError();
+      });
+  }
+
+  function showError() {
+    var grid = document.querySelector('.ebp-cal-grid');
+    if (!grid || document.querySelector('.ebp-error')) return;
+    var box = document.createElement('div');
+    box.className = 'ebp-error';
+    box.textContent = 'Jadwal pelatihan gagal dimuat. Silakan muat ulang halaman.';
+    grid.parentNode.insertBefore(box, grid);
+  }
+
+  function onDate(key) {
+    return trainings.filter(function (t) {
+      var end = t.end_date || t.start_date;
+      return key >= t.start_date && key <= end;
+    });
+  }
+
+  function statusOf(training) {
+    if (training.status) return training.status;
+    var end = training.end_date || training.start_date;
+    if (end < todayKey()) return 'done';
+    return Number(training.remaining) <= 0 ? 'full' : 'upcoming';
+  }
+
+  var DOT = { done: 'ebp-dot--done', full: 'ebp-dot--full', upcoming: 'ebp-dot--up' };
+
+  /* -------------------------------------------------------- kalender */
+
+  function bindNav() {
+    document.querySelectorAll('.ebp-cal-nav').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        cursor.setDate(1);
+        cursor.setMonth(cursor.getMonth() + Number(btn.dataset.move));
+        renderCalendar();
+      });
+    });
   }
 
   function renderCalendar() {
-    var calendarGrid = document.querySelector('.calendar-grid');
-    if (!calendarGrid) {
-      return;
-    }
+    var grid = document.querySelector('.ebp-cal-grid');
+    if (!grid) return;
 
-    var year = currentMonth.getFullYear();
-    var month = currentMonth.getMonth();
-    var firstDay = new Date(year, month, 1);
+    var year = cursor.getFullYear();
+    var month = cursor.getMonth();
 
-    var monthLabel = document.querySelector('.cal-month-label');
-    if (monthLabel) {
-      monthLabel.textContent = MONTH_NAMES[month] + ' ' + year;
-    }
+    var label = document.querySelector('.ebp-cal-label');
+    if (label) label.textContent = MONTHS[month] + ' ' + year;
 
-    calendarGrid.innerHTML = '';
+    grid.innerHTML = '';
 
-    DAY_NAMES.forEach(function(day) {
-      var header = document.createElement('div');
-      header.className = 'calendar-day-header';
-      header.textContent = day;
-      calendarGrid.appendChild(header);
+    DOW.forEach(function (name) {
+      var cell = document.createElement('div');
+      cell.className = 'ebp-dow';
+      cell.textContent = name;
+      grid.appendChild(cell);
     });
 
-    var cursor = new Date(year, month, 1 - firstDay.getDay());
-    var todayKey = toDateKey(new Date());
+    var first = new Date(year, month, 1);
+    var walk = new Date(year, month, 1 - first.getDay());
+    var today = todayKey();
 
+    // 6 baris x 7 kolom menampung bulan terpanjang tanpa terpotong.
     for (var i = 0; i < 42; i++) {
-      var dateKey = toDateKey(cursor);
-      var dayTrainings = trainingsOnDate(dateKey);
+      var key = dateKey(walk);
+      var items = onDate(key);
+      var cell = document.createElement('div');
 
-      var dayElement = document.createElement('div');
-      dayElement.className = 'calendar-day';
+      cell.className = 'ebp-day';
+      if (walk.getMonth() !== month) cell.classList.add('ebp-day--out');
+      if (key === today) cell.classList.add('ebp-day--today');
+      if (key === selectedKey) cell.classList.add('ebp-day--sel');
 
-      if (cursor.getMonth() !== month) {
-        dayElement.classList.add('other-month');
-      }
-      if (dateKey === todayKey) {
-        dayElement.classList.add('today');
-      }
-      if (dayTrainings.length) {
-        dayElement.classList.add('has-events');
-      }
-
-      var indicators = dayTrainings.map(function(t) {
-        return '<div class="event-indicator ' + trainingStatus(t) + '"></div>';
+      var dots = items.map(function (t) {
+        return '<i class="ebp-dot ' + (DOT[statusOf(t)] || 'ebp-dot--up') + '"></i>';
       }).join('');
 
-      dayElement.innerHTML =
-        '<div class="day-number">' + cursor.getDate() + '</div>' +
-        '<div class="event-indicators">' + indicators + '</div>';
+      cell.innerHTML = '<span class="ebp-day-num">' + walk.getDate() + '</span>' +
+        '<span class="ebp-day-dots">' + dots + '</span>';
 
-      if (dayTrainings.length) {
-        dayElement.setAttribute('role', 'button');
-        dayElement.setAttribute('tabindex', '0');
-        dayElement.dataset.date = dateKey;
-        dayElement.addEventListener('click', onDayActivate);
-        dayElement.addEventListener('keydown', function(event) {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            onDayActivate.call(this, event);
+      if (items.length) {
+        cell.classList.add('ebp-day--has');
+        cell.dataset.key = key;
+        cell.setAttribute('role', 'button');
+        cell.setAttribute('tabindex', '0');
+        cell.setAttribute('aria-label', longDate(key) + ' — ' + items.length + ' pelatihan');
+        cell.addEventListener('click', openDay);
+        cell.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openDay.call(this);
           }
         });
       }
 
-      calendarGrid.appendChild(dayElement);
-      cursor.setDate(cursor.getDate() + 1);
+      grid.appendChild(cell);
+      walk.setDate(walk.getDate() + 1);
     }
   }
 
-  function onDayActivate() {
-    var dateKey = this.dataset.date;
-    showDayDetail(dateKey, trainingsOnDate(dateKey));
+  function openDay() {
+    selectedKey = this.dataset.key;
+    renderDetail(selectedKey, onDate(selectedKey));
+    renderCalendar();
+    var box = document.querySelector('.ebp-day-detail');
+    if (box) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  function showDayDetail(dateKey, dayTrainings) {
-    var dayDetail = document.querySelector('.day-detail');
-    if (!dayDetail) {
+  /* ---------------------------------------------------------- detail */
+
+  function renderDetail(key, items) {
+    var box = document.querySelector('.ebp-day-detail');
+    if (!box) return;
+
+    if (!items.length) {
+      box.innerHTML = '';
       return;
     }
 
-    if (!dayTrainings.length) {
-      dayDetail.classList.remove('active');
-      return;
-    }
-
-    var parts = dateKey.split('-');
-    var date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-    var dateText = date.toLocaleDateString('id-ID', {
-      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
-    });
-
-    var html =
-      '<div class="day-detail-header">' +
-        '<h3>Pelatihan — ' + escapeHtml(dateText) + '</h3>' +
-        '<button type="button" class="day-detail-close" aria-label="Tutup">&times;</button>' +
+    var html = '<div class="ebp-dd-head">' +
+      '<h3>' + esc(longDate(key)) + '</h3>' +
+      '<button type="button" class="ebp-dd-close" aria-label="Tutup">&times;</button>' +
       '</div>';
 
-    dayTrainings.forEach(function(training) {
-      var capacity = Number(training.capacity) || 0;
-      var registered = Number(training.registered) || 0;
-      var remaining = Number(training.remaining) || 0;
-      var progress = capacity > 0 ? (registered / capacity) * 100 : 0;
-      var isFull = remaining <= 0;
-      var price = formatRupiah(training.price);
+    items.forEach(function (t) {
+      var status = statusOf(t);
+      var capacity = Number(t.capacity) || 0;
+      var registered = Number(t.registered) || 0;
+      var remaining = Number(t.remaining) || 0;
+      var pct = capacity > 0 ? Math.min(100, (registered / capacity) * 100) : 0;
 
-      html +=
-        '<div class="training-item">' +
-          '<h4>' + escapeHtml(training.title) + '</h4>' +
-          '<div class="training-item-meta">' +
-            '<span>📅 ' + escapeHtml(training.start_date) +
-              (training.end_date && training.end_date !== training.start_date
-                ? ' s/d ' + escapeHtml(training.end_date) : '') +
-            '</span>' +
-            '<span>👥 ' + registered + '/' + capacity + '</span>' +
-          '</div>' +
-          (price ? '<div class="training-item-price">' + price + '</div>' : '') +
-          '<div class="training-item-quota">' +
-            '<div class="quota-bar"><div class="quota-filled" style="width:' + progress + '%"></div></div>' +
-            '<span class="quota-text">' +
-              (isFull ? 'Kuota penuh' : remaining + ' dari ' + capacity + ' kursi tersedia') +
-            '</span>' +
-          '</div>' +
-          renderActions(training, isFull) +
+      var fill = 'ebp-quota-fill';
+      if (status === 'full') fill += ' ebp-quota-fill--full';
+      if (status === 'done') fill += ' ebp-quota-fill--done';
+
+      var quotaText = status === 'done'
+        ? 'Pelatihan sudah selesai'
+        : (remaining <= 0
+          ? 'Kuota penuh — ' + registered + '/' + capacity + ' peserta'
+          : remaining + ' dari ' + capacity + ' kursi tersedia');
+
+      var meta = [];
+      if (t.cat_label) meta.push(esc(t.cat_label));
+      if (t.duration) meta.push(esc(t.duration));
+      if (t.level) meta.push(esc(t.level));
+      meta.push(esc(shortRange(t)));
+
+      html += '<div class="ebp-item">' +
+        '<div class="ebp-item-top">' +
+          '<h4>' + esc(t.title) + '</h4>' +
+          (t.price_label ? '<span class="ebp-item-price">' + esc(t.price_label) + '</span>' : '') +
+        '</div>' +
+        '<div class="ebp-item-meta"><span>' + meta.join('</span><span>') + '</span></div>' +
+        '<div class="ebp-quota">' +
+          '<div class="ebp-quota-bar"><div class="' + fill + '" style="width:' + pct + '%"></div></div>' +
+          '<span class="ebp-quota-text">' + esc(quotaText) + '</span>' +
+        '</div>' +
+        actions(t, status) +
         '</div>';
     });
 
-    dayDetail.innerHTML = html;
-    dayDetail.classList.add('active');
+    box.innerHTML = html;
 
-    var closeBtn = dayDetail.querySelector('.day-detail-close');
-    if (closeBtn) {
-      closeBtn.addEventListener('click', function() {
-        dayDetail.classList.remove('active');
+    var close = box.querySelector('.ebp-dd-close');
+    if (close) {
+      close.addEventListener('click', function () {
+        box.innerHTML = '';
+        selectedKey = null;
+        renderCalendar();
       });
     }
   }
 
-  function renderActions(training, isFull) {
-    if (isFull) {
-      return '<div class="training-item-actions">' +
-        '<span class="btn-register btn-disabled">Kuota penuh</span>' +
-        '</div>';
+  function actions(training, status) {
+    if (status === 'done') {
+      return '<div class="ebp-actions"><span class="ebp-btn ebp-btn--off">Sudah selesai</span></div>';
+    }
+    if (status === 'full') {
+      var wa = training.whatsapp_link
+        ? '<a class="ebp-btn ebp-btn--wa" href="' + encodeURI(training.whatsapp_link) +
+          '" target="_blank" rel="noopener noreferrer">Tanya jadwal berikutnya</a>'
+        : '';
+      return '<div class="ebp-actions">' +
+        '<span class="ebp-btn ebp-btn--off">Kuota penuh</span>' + wa + '</div>';
     }
 
     var buttons = '';
-
     if (training.gform) {
-      buttons += '<a href="' + encodeURI(training.gform) + '" target="_blank" rel="noopener noreferrer" ' +
-        'class="btn-register btn-gform">📋 Daftar via Google Form</a>';
+      buttons += '<a class="ebp-btn ebp-btn--primary" href="' + encodeURI(training.gform) +
+        '" target="_blank" rel="noopener noreferrer">Daftar Sekarang</a>';
     }
     if (training.whatsapp_link) {
-      buttons += '<a href="' + encodeURI(training.whatsapp_link) + '" target="_blank" rel="noopener noreferrer" ' +
-        'class="btn-register btn-whatsapp">💬 Tanya via WhatsApp</a>';
+      buttons += '<a class="ebp-btn ebp-btn--wa" href="' + encodeURI(training.whatsapp_link) +
+        '" target="_blank" rel="noopener noreferrer">Tanya via WhatsApp</a>';
     }
-
     if (!buttons) {
-      return '<div class="training-item-actions">' +
-        '<span class="btn-register btn-disabled">Info pendaftaran menyusul</span>' +
-        '</div>';
+      buttons = '<span class="ebp-btn ebp-btn--off">Info pendaftaran menyusul</span>';
     }
 
-    return '<div class="training-item-actions">' + buttons + '</div>';
+    return '<div class="ebp-actions">' + buttons + '</div>';
   }
 
-  window.changeMonth = function(offset) {
-    currentMonth.setDate(1);
-    currentMonth.setMonth(currentMonth.getMonth() + offset);
-    renderCalendar();
-  };
+  /* ------------------------------------------------ jadwal terdekat */
+
+  function renderUpcoming() {
+    var list = document.querySelector('.ebp-upcoming-list');
+    if (!list) return;
+
+    var today = todayKey();
+    var next = trainings
+      .filter(function (t) { return (t.end_date || t.start_date) >= today; })
+      .sort(function (a, b) { return a.start_date.localeCompare(b.start_date); })
+      .slice(0, 5);
+
+    if (!next.length) {
+      list.innerHTML = '';
+      return;
+    }
+
+    list.innerHTML = next.map(function (t) {
+      var remaining = Number(t.remaining) || 0;
+      var quota = statusOf(t) === 'full'
+        ? 'Kuota penuh'
+        : remaining + ' kursi tersisa';
+
+      return '<div class="ebp-up-row">' +
+        '<span class="ebp-up-date">' + esc(shortRange(t)) + '</span>' +
+        '<span class="ebp-up-title">' + esc(t.title) + '</span>' +
+        '<span class="ebp-up-price">' + esc(t.price_label || '') + '</span>' +
+        '<span class="ebp-up-quota">' + esc(quota) + '</span>' +
+        '</div>';
+    }).join('');
+  }
 })();

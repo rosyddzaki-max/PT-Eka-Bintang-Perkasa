@@ -4,14 +4,16 @@ Plugin WordPress custom untuk scheduling dan management pelatihan di PT Eka Bint
 
 ## Fitur
 
-- 📅 **Kalender interaktif** untuk melihat jadwal pelatihan
-- 👥 **Management kuota** peserta dengan tracking otomatis
-- 💰 **Harga per pelatihan** dengan format Rupiah
-- 📱 **Integrasi WhatsApp** untuk registrasi
-- 📋 **Integrasi Google Form** untuk pendaftaran peserta
-- 🔐 **Admin panel** untuk manage jadwal pelatihan
-- 🎨 **Elementor integration** dengan custom widgets
-- 📱 **Responsive design** untuk mobile dan desktop
+- **Katalog pelatihan** — nama, harga, durasi, level, dan deskripsi, terpisah
+  dari jadwal sehingga harga cukup diisi sekali
+- **Kalender jadwal** dengan status otomatis: Selesai / Terjadwal / Kuota Penuh
+- **Sisa kursi** dihitung otomatis dari kapasitas dikurangi pendaftar
+- **Pendaftaran** lewat Google Form dan WhatsApp, dengan pesan awal berisi
+  nama pelatihan
+- **Filter kategori** pada katalog
+- **Widget Elementor** dan shortcode, memakai template yang sama
+- **Mengikuti tema situs** — mewarisi font tema, warna brand lewat CSS variable
+- **Responsif** untuk mobile dan desktop
 
 ## Instalasi
 
@@ -20,7 +22,61 @@ Plugin WordPress custom untuk scheduling dan management pelatihan di PT Eka Bint
 3. Setup training di **Training Schedule** menu di sidebar
 4. Gunakan Elementor atau shortcode untuk menampilkan di halaman
 
-## Setup Awal (sekali saja)
+## Cara Mengubah Nama, Harga, dan Jadwal
+
+Plugin memisahkan **katalog** dari **jadwal**, jadi harga cukup diubah sekali
+meski pelatihannya berjalan berkali-kali.
+
+| Yang ingin diubah | Buka menu |
+|---|---|
+| Nama pelatihan, harga, durasi, level, deskripsi | **Jadwal Pelatihan → Katalog Pelatihan** |
+| Tanggal, kapasitas, jumlah pendaftar | **Jadwal Pelatihan → Semua Jadwal** |
+| Nomor WhatsApp & Google Form | **Jadwal Pelatihan → Settings** |
+
+### Mengubah harga atau nama pelatihan
+
+1. **Jadwal Pelatihan → Katalog Pelatihan**
+2. Klik pelatihan yang ingin diubah
+3. Ubah judulnya (itu nama yang tampil), atau isi **Harga** di kotak
+   *Detail Pelatihan*. Tulis angka saja: `2500000` → tampil `Rp 2.500.000`
+4. **Update**
+
+Semua jadwal yang memakai pelatihan itu langsung ikut berubah.
+
+### Menambah jadwal baru
+
+1. **Jadwal Pelatihan → Tambah Jadwal**
+2. Pilih **Pelatihan** dari dropdown — nama dan harga mengikuti katalog
+3. Isi **Tanggal Mulai** (dan **Tanggal Selesai** bila lebih dari sehari)
+4. Isi **Kapasitas**, lalu **Sudah Mendaftar** saat ada peserta masuk
+5. **Publish**
+
+Judul entri hanya untuk memudahkan Anda di daftar admin; yang tampil di
+halaman publik adalah nama dari katalog.
+
+### Menambah jenis pelatihan baru
+
+1. **Jadwal Pelatihan → Tambah Pelatihan**
+2. Judul = nama pelatihan, editor = deskripsi
+3. Isi harga, durasi, level, kategori
+4. **Publish**, lalu buat jadwalnya lewat langkah di atas
+
+### Status otomatis
+
+Tidak perlu diatur manual — dihitung dari tanggal dan kuota:
+
+| Warna | Status | Kapan |
+|---|---|---|
+| Hijau | Selesai | Tanggal selesai sudah lewat |
+| Kuning | Terjadwal | Masih akan datang dan kursi tersedia |
+| Merah | Kuota Penuh | Jumlah pendaftar mencapai kapasitas |
+
+### Harga khusus untuk satu jadwal
+
+Isi **Harga Khusus** di layar jadwal untuk menimpa harga katalog, misalnya
+promo. Kosongkan untuk mengikuti katalog.
+
+## Setup Awal
 
 Buka **Training Schedule → Settings** dan isi:
 
@@ -31,31 +87,6 @@ Buka **Training Schedule → Settings** dan isi:
 
 Nilai ini dipakai untuk semua pelatihan, jadi tidak perlu diisi ulang tiap
 menambah jadwal.
-
-## Setup Pelatihan
-
-1. Pergi ke **Training Schedule** di sidebar
-2. Klik **Add New**
-3. Isi detail:
-   - **Judul**: Nama pelatihan
-   - **Konten**: Deskripsi pelatihan
-   - **Harga**: Tarif pelatihan (angka saja, mis. `5000000`)
-   - **Tanggal Mulai & Selesai**: Periode pelatihan
-   - **Kapasitas**: Jumlah kuota peserta
-   - **Nomor WhatsApp** *(opsional)*: kosongkan untuk pakai default global
-   - **Google Form URL** *(opsional)*: kosongkan untuk pakai default global
-
-### Elementor Widgets
-Setelah mengaktifkan plugin, Elementor akan menambahkan:
-
-1. **EBP Training Calendar** - Menampilkan kalender dengan jadwal
-2. **EBP Training List** - Menampilkan list pelatihan dalam grid
-
-### Shortcode
-```
-[ebp-training-calendar]
-[ebp-training-list per_page="6"]
-```
 
 ## REST API
 
@@ -106,7 +137,7 @@ atau WhatsApp, lalu admin memperbarui angka pendaftar di WP Admin.
 Plugin ini **tidak punya sistem login sendiri**. Hak akses sepenuhnya mengikuti
 login WordPress:
 
-- Tombol "Kelola Jadwal Pelatihan" di frontend hanya tampil untuk user yang
+- Tombol pengelolaan di frontend hanya tampil untuk user yang
   sudah login dan punya hak `edit_posts`
 - Semua penambahan/perubahan jadwal dilakukan di WP Admin, di mana WordPress
   sendiri yang memeriksa hak akses dan nonce
@@ -121,23 +152,20 @@ login WordPress:
 
 ```
 ebp-training-scheduler/
-├── ebp-training-scheduler.php      # Main plugin file
+├── ebp-training-scheduler.php       # Bootstrap, shortcode, view katalog & halaman
 ├── includes/
-│   ├── class-training-scheduler.php # Core functionality
-│   ├── class-admin-panel.php        # Admin interface
-│   ├── class-rest-api.php           # REST API endpoints
-│   ├── class-elementor-widget.php   # Elementor integration
-│   └── widgets/
-│       ├── class-training-calendar-widget.php
-│       └── class-training-list-widget.php
+│   ├── class-training-scheduler.php # EBP_Courses + EBP_Training_Scheduler (data)
+│   ├── class-admin-panel.php        # Meta box, kolom daftar, halaman Settings
+│   ├── class-rest-api.php           # Endpoint REST
+│   └── class-elementor-widget.php   # Registrasi + kelas widget Elementor
 ├── assets/
-│   ├── css/
-│   │   ├── training-scheduler.css
-│   │   └── admin.css
-│   └── js/
-│       ├── training-scheduler.js
-│       └── admin.js
+│   ├── css/training-scheduler.css   # Tampilan publik
+│   ├── css/admin.css                # Tampilan layar admin
+│   └── js/training-scheduler.js     # Filter katalog + kalender
 ├── templates/
+│   ├── training-calendar.php
+│   └── training-list.php
+├── DEPLOYMENT.md
 └── README.md
 ```
 
@@ -147,12 +175,14 @@ ebp-training-scheduler/
 Edit `assets/css/training-scheduler.css`:
 
 ```css
-:root {
-  --red: #CC1C1C;        /* Warna utama */
-  --red-dark: #9B1212;   /* Warna hover */
-  --gray-bg: #f5f5f5;    /* Warna background */
+.ebp-page, .ebp-catalog, .ebp-calendar-wrap {
+  --ebp-red: #e52028;       /* merah brand situs */
+  --ebp-red-dark: #c0161d;  /* warna hover */
+  --ebp-alt: #f7f7f8;       /* latar bagian kalender */
 }
 ```
+
+Font tidak diatur di CSS plugin — sengaja diwarisi dari tema agar menyatu.
 
 ### Tambah Fields Baru
 1. Tambahkan field di `class-admin-panel.php`
